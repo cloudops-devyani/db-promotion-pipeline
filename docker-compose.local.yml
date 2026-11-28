@@ -1,0 +1,17 @@
+# Three local PostgreSQL databases that stand in for dev / staging / production.
+# Lets you rehearse the promotion on your laptop before touching GitHub.
+name: db-promotion-local
+
+services:
+  dev:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: app }
+    ports: ["5433:5432"]
+  staging:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: app }
+    ports: ["5434:5432"]
+  production:
+    image: postgres:16
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: app }
+    ports: ["5435:5432"]

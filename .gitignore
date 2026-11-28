@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+schema-backup-*.sql
+pre-rollback-backup.sql
+flyway-before.txt

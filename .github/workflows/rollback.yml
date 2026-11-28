@@ -1,0 +1,73 @@
+name: Rollback database change
+
+# Manual only. Undoes the LATEST migration in one environment using the matching file in db/rollback/.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to roll back
+        type: choice
+        options: [dev, staging, production]
+        required: true
+      version:
+        description: "Migration version to undo (must be the latest applied, e.g. 4)"
+        type: string
+        required: true
+
+concurrency:
+  group: db-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: Roll back V${{ inputs.version }} in ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      VERSION: ${{ inputs.version }}
+      PGHOST: ${{ secrets.DB_HOST }}
+      PGDATABASE: ${{ secrets.DB_NAME }}
+      PGUSER: ${{ secrets.DB_USER }}
+      PGPASSWORD: ${{ secrets.DB_PASSWORD }}
+      PGSSLMODE: require
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs and database settings
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+$ ]] || { echo "::error::version must be a whole number"; exit 1; }
+          [ -n "$PGHOST" ] || { echo "::error::This environment has no DB_HOST secret"; exit 1; }
+          FILE=$(ls db/rollback/U${VERSION}__*.sql 2>/dev/null | head -n1 || true)
+          [ -n "$FILE" ] || { echo "::error::No rollback script db/rollback/U${VERSION}__*.sql"; exit 1; }
+          echo "ROLLBACK_FILE=$FILE" >> "$GITHUB_ENV"
+
+      - name: Only the latest migration may be rolled back
+        run: |
+          LATEST=$(psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success = true")
+          echo "Latest applied version: $LATEST"
+          [ "$LATEST" = "$VERSION" ] || { echo "::error::V$VERSION is not the latest applied version (latest is V$LATEST). Roll back newer versions first."; exit 1; }
+
+      - name: Schema backup
+        run: |
+          docker run --rm -e PGPASSWORD -e PGSSLMODE postgres:17 \
+            pg_dump -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" --schema-only --no-owner > pre-rollback-backup.sql
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pre-rollback-backup-${{ inputs.environment }}-${{ github.run_id }}
+          path: pre-rollback-backup.sql
+          retention-days: 30
+
+      - name: Undo the migration and remove it from history (one transaction)
+        run: |
+          psql -v ON_ERROR_STOP=1 --single-transaction \
+            -f "$ROLLBACK_FILE" \
+            -c "DELETE FROM flyway_schema_history WHERE version = '${VERSION}'"
+
+      - name: Summary
+        run: |
+          echo "### ⏪ Rolled back V${VERSION} in \`${{ inputs.environment }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Script: \`$ROLLBACK_FILE\`. Schema backup attached to this run." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,3 @@
+-- DEMO ONLY. Copy this to db/migrations/V5__drop_orders.sql in a branch and open a PR
+-- to watch the "Migration guard" block it. (Kept as .txt so it never runs by accident.)
+DROP TABLE orders;

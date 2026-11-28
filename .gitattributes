@@ -1,0 +1,5 @@
+# Keep line endings stable so shell scripts run on Linux runners and migration checksums never change.
+*.sh  text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.py  text eol=lf

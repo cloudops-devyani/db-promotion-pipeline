@@ -1,0 +1,104 @@
+name: CI - verify migrations
+
+# Runs on every pull request, and is reused by the deploy workflow before anything is promoted.
+on:
+  pull_request:
+    paths: ["db/**", "scripts/**", "tests/**", ".github/**"]
+  workflow_call:
+    inputs:
+      base_ref:
+        description: Git ref/sha to compare against for the immutability check
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # A real, throwaway PostgreSQL that exists only for this run.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      FLYWAY_URL: jdbc:postgresql://localhost:5432/app
+      FLYWAY_USER: postgres
+      FLYWAY_PASSWORD: postgres
+      FLYWAY_DOCKER_NETWORK: host
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit-test the migration guard
+        run: |
+          pip install --quiet pytest
+          python -m pytest -q tests
+
+      - name: Work out the base to compare against
+        id: base
+        env:
+          PR_BASE: ${{ github.base_ref }}
+          INPUT_BASE: ${{ inputs.base_ref }}
+        run: |
+          BASE=""
+          if [ -n "$PR_BASE" ]; then BASE="origin/$PR_BASE"; elif [ -n "$INPUT_BASE" ]; then BASE="$INPUT_BASE"; fi
+          echo "ref=$BASE" >> "$GITHUB_OUTPUT"
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$BASE:db/migrations" 2>/dev/null; then
+            mkdir -p /tmp/base_migrations
+            git archive "$BASE" db/migrations | tar -x -C /tmp/base_migrations --strip-components=2
+            echo "has_base=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_base=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: "Gate 1: migration guard (naming, immutability, destructive SQL)"
+        run: python scripts/migration_guard.py --base "${{ steps.base.outputs.ref }}"
+
+      - name: "Gate 2: fresh install - build the schema from zero and run behaviour tests"
+        run: |
+          psql -d postgres -c "CREATE DATABASE app_fresh"
+          FLYWAY_URL=jdbc:postgresql://localhost:5432/app_fresh bash scripts/flyway.sh migrate
+          psql -d app_fresh -f db/tests/01_schema_behaviour.sql
+
+      - name: "Gate 3: upgrade path - apply the base branch first, then this change on top"
+        if: steps.base.outputs.has_base == 'true'
+        run: |
+          echo "--- Applying the migrations that already exist on the base branch"
+          MIGRATIONS_DIR=/tmp/base_migrations bash scripts/flyway.sh migrate
+          echo "--- Applying this change on top"
+          bash scripts/flyway.sh migrate
+          bash scripts/flyway.sh validate
+          psql -d app -f db/tests/01_schema_behaviour.sql
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Migration verification"
+            echo "| Gate | Result |"
+            echo "|---|---|"
+            echo "| Guard + unit tests | ${{ job.status }} |"
+            echo "| Compared against | \`${{ steps.base.outputs.ref || 'nothing (full scan)' }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

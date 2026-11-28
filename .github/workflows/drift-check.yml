@@ -1,0 +1,79 @@
+name: Drift check
+
+# Every night: is each environment exactly what the repo says it should be?
+#  - migration history drift: someone edited or removed an applied migration
+#  - schema drift: someone changed tables/columns/indexes by hand, outside the pipeline
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Drift check - ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, staging, production]
+    environment: ${{ matrix.env }}
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: reference
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_NAME: ${{ secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip if not configured
+        if: env.DB_HOST == ''
+        run: echo "::warning::${{ matrix.env }} has no DB_HOST secret; drift check skipped."
+
+      - name: Migration history drift
+        if: env.DB_HOST != ''
+        env:
+          FLYWAY_URL: jdbc:postgresql://${{ secrets.DB_HOST }}:5432/${{ secrets.DB_NAME }}?sslmode=require
+          FLYWAY_USER: ${{ secrets.DB_USER }}
+          FLYWAY_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        # '*:pending' = an environment simply being behind is normal, not drift.
+        run: bash scripts/flyway.sh validate -ignoreMigrationPatterns='*:pending'
+
+      - name: Schema drift (environment vs. a database built fresh from the repo)
+        if: env.DB_HOST != ''
+        run: |
+          set -euo pipefail
+          VERSION=$(PGHOST="$DB_HOST" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" PGSSLMODE=require \
+            psql -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success = true")
+          echo "Environment is at version V$VERSION"
+
+          FLYWAY_URL=jdbc:postgresql://localhost:5432/reference FLYWAY_USER=postgres FLYWAY_PASSWORD=postgres \
+            FLYWAY_DOCKER_NETWORK=host bash scripts/flyway.sh -target="$VERSION" migrate
+
+          PGHOST="$DB_HOST" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" PGSSLMODE=require \
+            psql -At -f db/smoke/schema_fingerprint.sql > actual.txt
+          PGHOST=localhost PGDATABASE=reference PGUSER=postgres PGPASSWORD=postgres \
+            psql -At -f db/smoke/schema_fingerprint.sql > expected.txt
+
+          if diff -u expected.txt actual.txt; then
+            echo "### ✅ ${{ matrix.env }}: no drift (V$VERSION)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ ${{ matrix.env }}: SCHEMA DRIFT at V$VERSION (see diff in the log)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::${{ matrix.env }} differs from the schema defined in the repo. Someone changed it outside the pipeline."
+            exit 1
+          fi

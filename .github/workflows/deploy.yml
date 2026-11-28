@@ -1,0 +1,70 @@
+name: Deploy database changes
+
+# Merge to main  ->  verify  ->  dev  ->  staging  ->  (manual approval)  ->  production
+on:
+  push:
+    branches: [main]
+    paths: ["db/migrations/**"]
+  workflow_dispatch:
+
+# Never run two promotions at once, and never cancel one halfway through a migration.
+concurrency:
+  group: db-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (same gates as the PR)
+    uses: ./.github/workflows/ci.yml
+    with:
+      base_ref: ${{ github.event.before }}
+
+  dev:
+    name: Deploy to dev
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/promote
+        with:
+          environment: dev
+          host: ${{ secrets.DB_HOST }}
+          name: ${{ secrets.DB_NAME }}
+          user: ${{ secrets.DB_USER }}
+          password: ${{ secrets.DB_PASSWORD }}
+
+  staging:
+    name: Deploy to staging
+    needs: dev
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/promote
+        with:
+          environment: staging
+          host: ${{ secrets.DB_HOST }}
+          name: ${{ secrets.DB_NAME }}
+          user: ${{ secrets.DB_USER }}
+          password: ${{ secrets.DB_PASSWORD }}
+
+  production:
+    name: Deploy to production (needs approval)
+    needs: staging
+    runs-on: ubuntu-latest
+    # Configure "Required reviewers" on this environment in GitHub: the job pauses here until someone approves.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/promote
+        with:
+          environment: production
+          host: ${{ secrets.DB_HOST }}
+          name: ${{ secrets.DB_NAME }}
+          user: ${{ secrets.DB_USER }}
+          password: ${{ secrets.DB_PASSWORD }}
+          backup: "true"

@@ -1,0 +1,5 @@
+# Every database change needs a review from the database owners.
+# (Owner: @cloudops-devyani.)
+/db/migrations/ @cloudops-devyani
+/db/rollback/   @cloudops-devyani
+/.github/       @cloudops-devyani
