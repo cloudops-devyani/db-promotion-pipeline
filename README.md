@@ -6,6 +6,8 @@ Automated, safe delivery of **database schema changes** from **dev â†’ staging â
 A developer adds one SQL file in a pull request. The pipeline proves it is safe, applies it to each
 environment in order, pauses for human approval before production, and can undo it afterwards.
 
+**Live showcase:** https://cloudops-devyani.github.io/db-promotion-pipeline/ (interactive walkthrough plus live GitHub Actions status; source in [site/](site/index.html)).
+
 ## How it works
 
 ```mermaid
