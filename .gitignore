@@ -4,3 +4,6 @@ __pycache__/
 schema-backup-*.sql
 pre-rollback-backup.sql
 flyway-before.txt
+
+# local credentials, never commit
+setup.local.env

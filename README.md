@@ -73,8 +73,10 @@ You need a GitHub repository and one PostgreSQL server with three databases. [Ne
 6. **Protect `main`:** *Settings → Branches → Add rule* → require a pull request and the status check **Verify migrations**.
 7. Edit `.github/CODEOWNERS` and put your GitHub username in.
 
-If an environment has no `DB_HOST` secret the pipeline **skips it with a visible warning** instead of failing, so the CI part
-works the moment you push, before any database exists.
+If an environment has no `DB_HOST` secret the pipeline uses a **temporary demo PostgreSQL** started on the runner: it is first
+brought to the previous version, then the new migration is promoted through it. The whole flow (including the production approval
+gate) therefore works the moment you push, with no external accounts. Add the secrets to target real, persistent databases.
+`scripts/setup_environments.py` automates Neon + GitHub environment setup.
 
 ## Demo script (what to record for your portfolio)
 
