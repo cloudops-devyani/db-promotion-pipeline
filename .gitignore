@@ -7,3 +7,6 @@ flyway-before.txt
 
 # local credentials, never commit
 setup.local.env
+
+# generated demo video
+demo/

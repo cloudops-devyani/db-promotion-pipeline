@@ -260,7 +260,7 @@
   <div class="wrap">
     <a class="brand" href="#top"><span class="dot"></span>db-promotion-pipeline</a>
     <div class="links">
-      <a class="l" href="#try">Try it</a><a class="l" href="#live">Live status</a><a class="l" href="#code">How it works</a><a class="l" href="#safety">Safety</a><a class="l" href="#scope">Scope</a>
+      <a class="l" href="#try">Try it</a><a class="l" href="#live">Live status</a><a class="l" href="#how">How it works</a><a class="l" href="#safety">Safety</a><a class="l" href="#scope">Scope</a>
       <a class="btn sm" href="https://github.com/cloudops-devyani/db-promotion-pipeline" target="_blank" rel="noopener">GitHub &#8599;</a>
     </div>
   </div>
@@ -365,7 +365,7 @@
   </div>
 </section>
 
-<section id="code">
+<section id="how">
   <div class="wrap">
     <div class="eyebrow rv">Under the hood</div>
     <h2 class="rv">The whole promotion is a few lines of YAML.</h2>
@@ -852,6 +852,7 @@ async function loadLive() {
     ? "Deploy jobs apply migrations to the connected environment databases."
     : "Note: deploy jobs promote through temporary PostgreSQL databases started on the runner for each environment (brought to the previous version first). Connecting persistent databases points the same pipeline at real environments.";
 }
+if (new URLSearchParams(location.search).has("tour")) { const s = document.createElement("script"); s.src = "tour.js"; document.body.appendChild(s); } // guided tour used to record the demo video
 loadLive();
 setInterval(loadLive, 300000); // 5 min keeps well inside the unauthenticated API limit (60/h)
 </script>
