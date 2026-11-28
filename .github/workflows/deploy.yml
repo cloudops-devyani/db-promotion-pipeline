@@ -4,7 +4,11 @@ name: Deploy database changes
 on:
   push:
     branches: [main]
-    paths: ["db/migrations/**"]
+    paths:
+      - "db/migrations/**"
+      - ".github/actions/promote/**"
+      - ".github/workflows/deploy.yml"
+      - "scripts/flyway.sh"
   workflow_dispatch:
 
 # Never run two promotions at once, and never cancel one halfway through a migration.
